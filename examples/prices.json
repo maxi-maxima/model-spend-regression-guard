@@ -1,0 +1,7 @@
+{
+  "example-model": {
+    "input": 1,
+    "output": 5,
+    "cachedInput": 0.2
+  }
+}

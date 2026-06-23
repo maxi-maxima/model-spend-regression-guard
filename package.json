@@ -1,0 +1,25 @@
+{
+  "name": "model-spend-regression-guard",
+  "version": "0.1.0",
+  "description": "Fail CI when LLM token usage or model spend regresses beyond your budget.",
+  "type": "module",
+  "bin": {
+    "model-spend-regression-guard": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --test && node src/cli.js --baseline examples/baseline.jsonl --current examples/current.jsonl --prices examples/prices.json --max-percent 100"
+  },
+  "keywords": [
+    "llm",
+    "ai-agents",
+    "cost-control",
+    "ci",
+    "token-usage",
+    "developer-tools"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}
