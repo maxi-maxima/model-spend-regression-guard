@@ -2,11 +2,13 @@
 import { readFileSync } from "node:fs";
 import { computeSpendReport, parseJsonLines, renderMarkdown } from "./index.js";
 
-const args = parseArgs(process.argv.slice(2));
-
 try {
+  const args = parseArgs(process.argv.slice(2));
   if (!args.baseline || !args.current || !args.prices) {
     throw new Error("provide --baseline, --current, and --prices");
+  }
+  if (!["markdown", "json"].includes(args.format)) {
+    throw new Error("--format must be markdown or json");
   }
   const report = computeSpendReport({
     baseline: parseJsonLines(readFileSync(args.baseline, "utf8")),
@@ -40,12 +42,12 @@ function parseArgs(argv) {
     if (arg === "--baseline") parsed.baseline = argv[++index] ?? "";
     else if (arg === "--current") parsed.current = argv[++index] ?? "";
     else if (arg === "--prices") parsed.prices = argv[++index] ?? "";
-    else if (arg === "--max-percent") parsed.maxPercent = Number(argv[++index] ?? "25");
-    else if (arg === "--format") parsed.format = argv[++index] ?? "markdown";
+    else if (arg === "--max-percent") parsed.maxPercent = argv[++index] ?? "";
+    else if (arg === "--format") parsed.format = argv[++index] ?? "";
     else if (arg === "--help" || arg === "-h") {
       printHelp();
       process.exit(0);
-    }
+    } else throw new Error(`unknown argument: ${arg}`);
   }
   return parsed;
 }
@@ -60,7 +62,9 @@ Options:
   --baseline <file>     Baseline JSONL usage records.
   --current <file>      Current JSONL usage records.
   --prices <file>       JSON price table per million tokens.
-  --max-percent <num>   Allowed spend increase. Default: 25.
+  --max-percent <num>   Non-negative percentage increase. Default: 25.
   --format <format>     markdown or json. Default: markdown.
+
+Exit codes: 0 within budget, 1 over budget, 2 invalid input.
 `);
 }

@@ -1,68 +1,106 @@
 export function computeSpendReport(input) {
-  const baselineByRoute = summarizeByRoute(input.baseline ?? [], input.priceTable ?? {});
-  const currentByRoute = summarizeByRoute(input.current ?? [], input.priceTable ?? {});
+  const { maxPercentIncrease: limit = 25, priceTable = {} } = input;
+  const maxPercentIncrease = nonNegativeNumber(limit, "--max-percent");
+  const baselineByRoute = summarizeByRoute(input.baseline ?? [], priceTable, "baseline");
+  const currentByRoute = summarizeByRoute(input.current ?? [], priceTable, "current");
   const routes = [...new Set([...baselineByRoute.keys(), ...currentByRoute.keys()])]
     .sort()
     .map((route) => {
-      const baselineSpend = baselineByRoute.get(route)?.spend ?? 0;
-      const currentSpend = currentByRoute.get(route)?.spend ?? 0;
+      const baselineSpend = baselineByRoute.get(route) ?? 0;
+      const currentSpend = currentByRoute.get(route) ?? 0;
       const absoluteChange = currentSpend - baselineSpend;
-      const percentChange = baselineSpend === 0 ? (currentSpend > 0 ? 100 : 0) : (absoluteChange / baselineSpend) * 100;
       return {
         route,
         baselineSpend: roundMoney(baselineSpend),
         currentSpend: roundMoney(currentSpend),
         absoluteChange: roundMoney(absoluteChange),
-        percentChange: Number(percentChange.toFixed(2)),
+        percentChange: reportPercent(baselineSpend, currentSpend, maxPercentIncrease),
       };
     });
 
-  const maxPercentIncrease = input.maxPercentIncrease ?? 25;
   const status = routes.some((route) => route.percentChange > maxPercentIncrease) ? "fail" : "pass";
 
   return {
     status,
     maxPercentIncrease,
-    totalBaselineSpend: roundMoney(sum(routes.map((route) => route.baselineSpend))),
-    totalCurrentSpend: roundMoney(sum(routes.map((route) => route.currentSpend))),
+    totalBaselineSpend: totalSpend(baselineByRoute),
+    totalCurrentSpend: totalSpend(currentByRoute),
     routes,
   };
 }
 
-function summarizeByRoute(records, priceTable) {
+function reportPercent(baseline, current, limit) {
+  if (baseline === 0) return current > 0 ? 100 : 0;
+  const raw = ((current - baseline) / baseline) * 100;
+  if (!Number.isFinite(raw)) throw new Error("spend change out of range");
+  // Suppress floating-point noise, including at a zero limit.
+  const change = Number(raw.toFixed(10));
+  const rounded = Number(change.toFixed(2));
+  // Keep extra digits when two decimals would change the budget decision.
+  return (change > limit) === (rounded > limit) ? rounded : change;
+}
+
+function summarizeByRoute(records, priceTable, source) {
   const summary = new Map();
-  for (const record of records) {
+  for (const [index, record] of records.entries()) {
+    const context = `${source} record ${index + 1}`;
+    const spend = calculateRecordSpend(record, priceTable, context);
     const route = record.route ?? "default";
-    const spend = calculateRecordSpend(record, priceTable);
-    const current = summary.get(route) ?? { spend: 0 };
-    current.spend += spend;
-    summary.set(route, current);
+    summary.set(route, (summary.get(route) ?? 0) + spend);
   }
   return summary;
 }
 
-function calculateRecordSpend(record, priceTable) {
-  const prices = priceTable[record.model] ?? priceTable.default ?? {};
-  const inputPrice = Number(prices.input ?? 0);
-  const outputPrice = Number(prices.output ?? 0);
-  const cachedInputPrice = Number(prices.cachedInput ?? inputPrice);
-  const inputTokens = Number(record.inputTokens ?? record.prompt_tokens ?? 0);
-  const outputTokens = Number(record.outputTokens ?? record.completion_tokens ?? 0);
-  const cachedInputTokens = Number(record.cachedInputTokens ?? 0);
-  const uncachedInputTokens = Math.max(0, inputTokens - cachedInputTokens);
+function nonNegativeNumber(value, field) {
+  const number = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (!Number.isFinite(number) || number < 0) {
+    throw new Error(`${field} must be a finite non-negative number`);
+  }
+  return number;
+}
+
+function tokenCount(value, field) {
+  if (value === undefined) return 0;
+  const count = nonNegativeNumber(value, field);
+  if (!Number.isSafeInteger(count)) throw new Error(`${field} must be a safe integer`);
+  return count;
+}
+
+function calculateRecordSpend(record, priceTable, context) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error(`${context}: expected a usage object`);
+  }
+  const { inputTokens = record.prompt_tokens, outputTokens = record.completion_tokens } = record;
+  if (inputTokens === undefined && outputTokens === undefined) {
+    throw new Error(`${context}: missing inputTokens or outputTokens`);
+  }
+  const input = tokenCount(inputTokens, `${context} inputTokens`);
+  const output = tokenCount(outputTokens, `${context} outputTokens`);
+  const cached = tokenCount(record.cachedInputTokens, `${context} cachedInputTokens`);
+  if (cached > input) throw new Error(`${context}: cachedInputTokens exceeds inputTokens`);
+
+  const prices = Object.hasOwn(priceTable, record.model) ? priceTable[record.model] : priceTable.default;
+  if (!prices) throw new Error(`${context}: no prices for model ${record.model ?? "(missing)"}`);
+  function charge(tokens, price, field) {
+    if (tokens === 0) return 0;
+    return (tokens / 1_000_000) * nonNegativeNumber(price, `${context} ${field} price`);
+  }
 
   return (
-    (uncachedInputTokens / 1_000_000) * inputPrice +
-    (cachedInputTokens / 1_000_000) * cachedInputPrice +
-    (outputTokens / 1_000_000) * outputPrice
+    charge(input - cached, prices.input, "input") +
+    charge(cached, prices.cachedInput === undefined ? prices.input : prices.cachedInput, "cachedInput") +
+    charge(output, prices.output, "output")
   );
 }
 
-function sum(values) {
-  return values.reduce((total, value) => total + value, 0);
+function totalSpend(summary) {
+  let total = 0;
+  for (const amount of summary.values()) total += amount;
+  return roundMoney(total);
 }
 
 function roundMoney(value) {
+  if (!Number.isFinite(value)) throw new Error("spend out of range");
   return Number(value.toFixed(6));
 }
 

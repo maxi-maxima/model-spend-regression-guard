@@ -6,6 +6,11 @@
   "bin": {
     "model-spend-regression-guard": "./src/cli.js"
   },
+  "files": [
+    "src/",
+    "examples/",
+    "README.zh-CN.md"
+  ],
   "scripts": {
     "test": "node --test",
     "check": "node --test && node src/cli.js --baseline examples/baseline.jsonl --current examples/current.jsonl --prices examples/prices.json --max-percent 100"

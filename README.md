@@ -31,7 +31,15 @@ model-spend-regression-guard \
   --max-percent 20
 ```
 
-The command exits with code `1` when any route exceeds the allowed percentage increase.
+Use `--format json` for a machine-readable report. The default limit is 25%. A limit of `0` allows no increase.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Every route stays within the limit. |
+| `1` | At least one route exceeds the limit. The report identifies the change. |
+| `2` | Invalid arguments or input. The diagnostic goes to stderr and no report is printed. |
+
+The bundled example increases spend by 41.67%, so it fails with the default limit and passes with `--max-percent 50`. The report keeps extra decimal places when rounding to two would change the comparison.
 
 ## Usage Record Format
 
@@ -44,6 +52,8 @@ Supported token aliases:
 - `inputTokens` or `prompt_tokens`
 - `outputTokens` or `completion_tokens`
 - `cachedInputTokens`
+
+Supply at least one input or output count per record. Counts must be non-negative safe integers. Include cached tokens in the input total. For example, 1,000 input tokens with 200 cached tokens are billed as 800 regular and 200 cached.
 
 ## Price Table Format
 
@@ -58,6 +68,8 @@ Prices are per million tokens:
   }
 }
 ```
+
+The guard uses the model's entry or a `default` entry if the model is absent from the table. Each billed category needs a finite, non-negative rate. Omit `cachedInput` to use the regular input rate, or set it to `0` for free cache hits. Missing prices and invalid counts identify the baseline or current record, counting nonblank lines from 1.
 
 ## Roadmap
 
